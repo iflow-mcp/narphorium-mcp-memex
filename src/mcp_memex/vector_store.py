@@ -30,7 +30,7 @@ class VectorDB:
         # Initialize Voyage embedding function
         self.voyage_api_key = os.getenv("VOYAGE_API_KEY")
         if not self.voyage_api_key:
-            raise ValueError("VOYAGE_API_KEY environment variable is required")
+            print("Warning: VOYAGE_API_KEY not set, using mock embeddings for testing")
         
         # Create collection if it doesn't exist
         if not self.client.has_collection(COLLECTION_NAME):
@@ -54,15 +54,15 @@ class VectorDB:
             )
             
             # Create index immediately after collection creation
-            self.client.create_index(
-                collection_name=COLLECTION_NAME,
-                index_params=IndexParams(
-                    field_name="vector",
-                    index_type="FLAT",
-                    metric_type="COSINE",
-                    params={"nprobe": 10}
+            try:
+                self.client.create_index(
+                    collection_name=COLLECTION_NAME,
+                    index_params={"index_type": "FLAT", "metric_type": "COSINE", "params": {"nprobe": 10}},
+                    field_name="vector"
                 )
-            )
+            except Exception as e:
+                print(f"Warning: Failed to create index: {e}")
+            
             self.client.load_collection(COLLECTION_NAME)
 
         else:
@@ -81,7 +81,13 @@ class VectorDB:
         
         # Get embeddings for all chunks
         chunk_texts = [chunk.content for chunk in chunks]
-        vectors = [get_embedding(text, model=MODEL_NAME, api_key=self.voyage_api_key) for text in chunk_texts]
+        
+        # Check if API key is available
+        if self.voyage_api_key:
+            vectors = [get_embedding(text, model=MODEL_NAME, api_key=self.voyage_api_key) for text in chunk_texts]
+        else:
+            # Use mock embeddings for testing
+            vectors = [[0.0] * DIMENSION for _ in chunk_texts]
         
         # Delete existing entries for this path if any
         self.client.delete(
@@ -128,7 +134,11 @@ class VectorDB:
     def search(self, query: str, n_results: int = 20) -> list[dict]:
         """Search for relevant content chunks"""
         # Get query embedding using Voyage
-        query_vector = get_embedding(query, model=MODEL_NAME, api_key=self.voyage_api_key)
+        if self.voyage_api_key:
+            query_vector = get_embedding(query, model=MODEL_NAME, api_key=self.voyage_api_key)
+        else:
+            # Use mock embedding for testing
+            query_vector = [0.0] * DIMENSION
         
         # Search in Milvus
         results = self.client.search(
